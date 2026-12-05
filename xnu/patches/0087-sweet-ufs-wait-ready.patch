@@ -1,0 +1,25 @@
+--- a/bsd/dev/sweet_ufs.c
++++ b/bsd/dev/sweet_ufs.c
+@@ -646,16 +646,20 @@
+ 	if (!error) {
+             static const uint8_t tur[6] = { 0x00 };
+             uint8_t sense[18];
+-            for (int i = 0; i < 3; i++) {
++            for (int i = 0; i < 20; i++) {
+                     error = ufs_scsi(tur, sizeof(tur), 0, false);
+                     if (!error) {
+                             break;
+                     }
+                     int se = ufs_request_sense(sense);
+-                    if (se || ((sense[2] & 0x0f) != 0x06)) {
++                    if (se || !(
++                        (sense[2] & 0x0f) == 0x06 ||
++                        ((sense[2] & 0x0f) == 0x02 &&
++                         sense[12] == 0x04 && sense[13] == 0x02))) {
+                             panic("SWEET UFS SENSE: error=%d key=0x%x asc=0x%x ascq=0x%x",
+                                 se, sense[2] & 0x0f, sense[12], sense[13]);
+                     }
++                    delay(1000);
+             }
+         }
+ 	if (!error) {
