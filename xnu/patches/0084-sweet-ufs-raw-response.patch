@@ -1,0 +1,15 @@
+--- a/bsd/dev/sweet_ufs.c
++++ b/bsd/dev/sweet_ufs.c
+@@ -251,8 +251,10 @@
+     printf("SWEET UFS DIAG: cdb=0x%02x OCS=0x%x UPIU=0x%x response=0x%x status=0x%x IS=0x%x\n",
+         cdb[0], ocs, ucd->resp[0], ucd->resp[6], ucd->resp[7], ufs_rd(REG_IS));
+     if (ocs || ucd->resp[0] != 0x21 || ucd->resp[6] || ucd->resp[7]) {
+-            panic("SWEET UFS DIAG: command 0x%02x failed OCS=0x%x UPIU=0x%x response=0x%x status=0x%x IS=0x%x",
+-                cdb[0], ocs, ucd->resp[0], ucd->resp[6], ucd->resp[7], ufs_rd(REG_IS));
++            panic("SWEET UFS DIAG: cdb=0x%02x OCS=0x%x UPIU=0x%x rsp=0x%x status=0x%x r2=0x%x r3=0x%x r4=0x%x r5=0x%x r8=0x%x r9=0x%x",
++                cdb[0], ocs, ucd->resp[0], ucd->resp[6], ucd->resp[7],
++                ucd->resp[2], ucd->resp[3], ucd->resp[4], ucd->resp[5],
++                ucd->resp[8], ucd->resp[9]);
+ 		return EIO;
+ 	}
+ 	return 0;
