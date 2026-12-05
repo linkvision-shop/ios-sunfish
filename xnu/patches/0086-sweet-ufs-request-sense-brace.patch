@@ -1,0 +1,10 @@
+--- a/bsd/dev/sweet_ufs.c
++++ b/bsd/dev/sweet_ufs.c
+@@ -657,6 +657,7 @@
+                                 se, sense[2] & 0x0f, sense[12], sense[13]);
+                     }
+             }
++        }
+ 	if (!error) {
+ 		error = ufs_find_partition(want);
+ 	}
