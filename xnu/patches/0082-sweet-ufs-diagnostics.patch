@@ -1,0 +1,24 @@
+--- a/xnu/bsd/dev/sweet_ufs.c
++++ b/xnu/bsd/dev/sweet_ufs.c
+@@ -248,7 +248,9 @@
+ 	}
+ 
+ 	uint32_t ocs = utrd->dw2 & 0xff;
+-	if (ocs || ucd->resp[0] != 0x21 || ucd->resp[6] || ucd->resp[7]) {
++    printf("SWEET UFS DIAG: cdb=0x%02x OCS=0x%x UPIU=0x%x response=0x%x status=0x%x IS=0x%x\n",
++        cdb[0], ocs, ucd->resp[0], ucd->resp[6], ucd->resp[7], ufs_rd(REG_IS));
++    if (ocs || ucd->resp[0] != 0x21 || ucd->resp[6] || ucd->resp[7]) {
+ 		printf("SWEET UFS: command 0x%02x failed: ocs 0x%x upiu 0x%x response 0x%x status 0x%x\n",
+ 		    cdb[0], ocs, ucd->resp[0], ucd->resp[6], ucd->resp[7]);
+ 		return EIO;
+@@ -357,7 +359,9 @@
+ ufs_take_over_host(void)
+ {
+ 	uint32_t hce = ufs_rd(REG_HCE), hcs = ufs_rd(REG_HCS);
+-	if (!(hce & 1) || !(hcs & HCS_DP) || !(hcs & HCS_UTRLRDY)) {
++    printf("SWEET UFS DIAG: takeover HCE=0x%x HCS=0x%x UTRLDBR=0x%x UTRLRSR=0x%x\n",
++        hce, hcs, ufs_rd(REG_UTRLDBR), ufs_rd(REG_UTRLRSR));
++    if (!(hce & 1) || !(hcs & HCS_DP) || !(hcs & HCS_UTRLRDY)) {
+ 		printf("SWEET UFS: host not ready (hce 0x%x hcs 0x%x)\n", hce, hcs);
+ 		return ENXIO;
+ 	}
