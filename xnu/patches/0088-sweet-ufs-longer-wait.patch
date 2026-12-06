@@ -1,0 +1,11 @@
+--- a/bsd/dev/sweet_ufs.c
++++ b/bsd/dev/sweet_ufs.c
+@@ -646,7 +646,7 @@
+ 	if (!error) {
+             static const uint8_t tur[6] = { 0x00 };
+             uint8_t sense[18];
+-            for (int i = 0; i < 20; i++) {
++            for (int i = 0; i < 2000; i++) {
+                     error = ufs_scsi(tur, sizeof(tur), 0, false);
+                     if (!error) {
+                             break;
