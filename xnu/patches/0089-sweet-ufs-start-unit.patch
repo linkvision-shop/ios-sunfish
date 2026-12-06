@@ -1,0 +1,55 @@
+--- a/bsd/dev/sweet_ufs.c
++++ b/bsd/dev/sweet_ufs.c
+@@ -109,6 +109,7 @@
+ 	bool writable;                          /* boot-arg ufsrw=1 */
+ 	bool cache;                             /* boot-arg ufscache=1 */
+ 	bool wait;                              /* boot-arg ufswait=1 */
++        bool start_unit;                        /* boot-arg ufsstart=1 */
+ 	int bmajor, cmajor;
+ 	dev_t bdev;
+ 	bool ready;
+@@ -273,7 +274,14 @@
+         return error;
+ }
+ 
+-/* READ(10) of count device blocks at lba into the bounce buffer. */
++/* START STOP UNIT: enabled only with ufsstart=1. */
++static int
++ufs_start_unit(void)
++{
++        uint8_t cdb[6] = { 0x1b, 0, 0, 0, 1, 0 };
++        return ufs_scsi(cdb, sizeof(cdb), 0, false);
++}
++
+ static int
+ ufs_read_blocks(uint64_t lba, uint32_t count)
+ {
+@@ -621,11 +629,13 @@
+ 	PE_parse_boot_argn("ufsroot", want, sizeof(want));
+ 	uint32_t rw = 0;
+ 	PE_parse_boot_argn("ufsrw", &rw, sizeof(rw));
+-	uint32_t cache = 0, wait = 0;
++	uint32_t cache = 0, wait = 0, start_unit = 0;
+ 	PE_parse_boot_argn("ufscache", &cache, sizeof(cache));
+ 	PE_parse_boot_argn("ufswait", &wait, sizeof(wait));
++        PE_parse_boot_argn("ufsstart", &start_unit, sizeof(start_unit));
+ 	su.cache = (cache == 1);
+ 	su.wait = (wait == 1);
++        su.start_unit = (start_unit == 1);
+ 
+ 	su.regs = ml_io_map(reg[0], reg[1]);
+ 	if (kmem_alloc_contig(kernel_map, &su.dma, DMA_SIZE, PAGE_MASK, 0, 0,
+@@ -643,6 +653,13 @@
+ 
+ 	lck_mtx_lock(&sweet_ufs_lock);
+ 	error = ufs_take_over_host();
++        if (!error && su.start_unit) {
++                error = ufs_start_unit();
++                if (error) {
++                        panic("SWEET UFS START: error=%d", error);
++                }
++                delay(10000);
++        }
+ 	if (!error) {
+             static const uint8_t tur[6] = { 0x00 };
+             uint8_t sense[18];
