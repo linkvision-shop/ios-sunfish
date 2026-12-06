@@ -15,6 +15,9 @@ on:
       keep_going:
         description: make -k (collect all compile errors in one run)
         default: "true"
+      patch_until:
+        description: last numbered SWEET patch to apply
+        default: "0088"
   push:
     branches: [main]
     paths:
@@ -31,6 +34,7 @@ env:
   MACOS_VERSION: ${{ inputs.macos_version || '13.5' }}
   KERNEL_CONFIG: ${{ inputs.kernel_config || 'DEVELOPMENT' }}
   MACHINE_CONFIG: ${{ inputs.machine_config || 'SWEET' }}
+  PATCH_UNTIL: ${{ inputs.patch_until || '0088' }}
 
 jobs:
   build:
@@ -48,7 +52,15 @@ jobs:
           git -C dxb fetch -q --depth 1 "$DXB_REPO" "$DXB_SHA"
           git -C dxb checkout -q FETCH_HEAD
           # 12.5-14.3 use the top-level patches dir; ours go next to blacktop's
-          cp xnu/patches/*.patch xnu/patches/*.sh dxb/patches/
+          for p in xnu/patches/*.patch; do
+  n="${p##*/}"
+  n="${n%%-*}"
+  if [ "$n" -le "$PATCH_UNTIL" ]; then
+    cp "$p" dxb/patches/
+  fi
+done
+cp xnu/patches/*.sh dxb/patches/
+echo "Applying SWEET patches through $PATCH_UNTIL"
           cp -R xnu/patches/bearssl-pinned dxb/patches/
           # libfirehose_kernel is built arm64e-only; the SWEET kernel is plain arm64
           sed -i '' 's/ARCHS="x86_64 arm64e" VALID_ARCHS="x86_64 arm64e"/ARCHS="x86_64 arm64e arm64" VALID_ARCHS="x86_64 arm64e arm64"/' dxb/build.sh
