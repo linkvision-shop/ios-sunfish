@@ -53,14 +53,14 @@ jobs:
           git -C dxb checkout -q FETCH_HEAD
           # 12.5-14.3 use the top-level patches dir; ours go next to blacktop's
           for p in xnu/patches/*.patch; do
-  n="${p##*/}"
-  n="${n%%-*}"
-  if [ "$n" -le "$PATCH_UNTIL" ]; then
-    cp "$p" dxb/patches/
-  fi
-done
-cp xnu/patches/*.sh dxb/patches/
-echo "Applying SWEET patches through $PATCH_UNTIL"
+            n="${p##*/}"
+            n="${n%%-*}"
+            if [ "$n" -le "$PATCH_UNTIL" ]; then
+              cp "$p" dxb/patches/
+            fi
+          done
+          cp xnu/patches/*.sh dxb/patches/
+          echo "Applying SWEET patches through $PATCH_UNTIL"
           cp -R xnu/patches/bearssl-pinned dxb/patches/
           # libfirehose_kernel is built arm64e-only; the SWEET kernel is plain arm64
           sed -i '' 's/ARCHS="x86_64 arm64e" VALID_ARCHS="x86_64 arm64e"/ARCHS="x86_64 arm64e arm64" VALID_ARCHS="x86_64 arm64e arm64"/' dxb/build.sh
