@@ -1,0 +1,27 @@
+--- a/bsd/dev/sweet_ufs.c
++++ b/bsd/dev/sweet_ufs.c
+@@ -252,7 +252,7 @@
+     printf("SWEET UFS DIAG: cdb=0x%02x OCS=0x%x UPIU=0x%x response=0x%x status=0x%x IS=0x%x\n",
+         cdb[0], ocs, ucd->resp[0], ucd->resp[6], ucd->resp[7], ufs_rd(REG_IS));
+     if (ocs || ucd->resp[0] != 0x21 || ucd->resp[6] || ucd->resp[7]) {
+-            if (cdb[0] == 0x00) {
++            if (cdb[0] == 0x00 || cdb[0] == 0x1b) {
+                     return EIO;
+             }
+             panic("SWEET UFS DIAG: cdb=0x%02x OCS=0x%x UPIU=0x%x rsp=0x%x status=0x%x r2=0x%x r3=0x%x r4=0x%x r5=0x%x r8=0x%x r9=0x%x",
+@@ -656,7 +656,14 @@
+         if (!error && su.start_unit) {
+                 error = ufs_start_unit();
+                 if (error) {
+-                        panic("SWEET UFS START: error=%d", error);
++                        uint8_t sense[18];
++                        int se = ufs_request_sense(sense);
++                        if (se) {
++                                panic("SWEET UFS START SENSE: error=%d sense_error=%d",
++                                    error, se);
++                        }
++                        panic("SWEET UFS START SENSE: error=%d key=0x%x asc=0x%x ascq=0x%x",
++                            error, sense[2] & 0x0f, sense[12], sense[13]);
+                 }
+                 delay(10000);
+         }
