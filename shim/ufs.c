@@ -58,6 +58,8 @@ struct ucd {
 
 static struct utrd utrl[32] __attribute__((aligned(1024)));
 static struct ucd ucd __attribute__((aligned(128)));
+static uint64_t scsi_timeout = 19200000;	/* 1 s at 19.2 MHz */
+static uint8_t last_sense[3];	/* sunfish: sense key, ASC, ASCQ of the last CHECK CONDITION */
 static uint8_t data[2 * BLOCK] __attribute__((aligned(4096)));
 
 static uint64_t ticks(void)
@@ -120,7 +122,7 @@ static uint32_t scsi(uint8_t lun, const uint8_t *cdb, unsigned cdb_len, void *bu
 	ufs_wr(REG_UTRLDBR, 1);
 	uint64_t start = ticks();
 	while (ufs_rd(REG_UTRLDBR) & 1) {
-		if (ticks() - start > 19200000) {	/* 1 s */
+		if (ticks() - start > scsi_timeout) {
 			ufs_wr(REG_UTRLCLR, ~1u);	/* clear slot 0 (write 0 to the bit) */
 			return 1;			/* timeout */
 		}
@@ -128,6 +130,12 @@ static uint32_t scsi(uint8_t lun, const uint8_t *cdb, unsigned cdb_len, void *bu
 	__asm__ volatile("dsb sy" ::: "memory");
 	*ocs_out = utrl[0].dw2 & 0xff;
 	*status_out = ucd.resp[7];		/* SCSI status in the response UPIU */
+	last_sense[0] = last_sense[1] = last_sense[2] = 0;
+	if (ucd.resp[7] && ucd.resp[0] == 0x21 && ((ucd.resp[32] << 8 | ucd.resp[33]) >= 14)) {
+		last_sense[0] = ucd.resp[36] & 0xf;	/* fixed-format sense data starts at resp[34] */
+		last_sense[1] = ucd.resp[46];
+		last_sense[2] = ucd.resp[47];
+	}
 	if (*ocs_out)
 		return 2;
 	if (ucd.resp[0] != 0x21)		/* RESPONSE UPIU */
@@ -192,6 +200,112 @@ static void list_partitions(uint32_t entry_lba, uint32_t nent)
 	}
 }
 
+/*
+ * sunfish: READ-ONLY UFS Query requests (UPIU 0x16): power mode, boot LUN, fDeviceInit, device and unit
+ * descriptors. Used to find out why every SCSI command answers NOT READY. Nothing is written or changed.
+ */
+static uint32_t query(uint8_t opcode, uint8_t idn, uint8_t index, uint16_t len, uint32_t *val, uint8_t *qrc)
+{
+	static uint8_t tag = 0x80;
+	zero(&utrl[0], sizeof(utrl[0]));
+	zero(&ucd, sizeof(ucd));
+	ucd.cmd[0] = 0x16;			/* QUERY REQUEST */
+	ucd.cmd[3] = ++tag;
+	ucd.cmd[5] = 0x01;			/* standard read request */
+	ucd.cmd[12] = opcode;
+	ucd.cmd[13] = idn;
+	ucd.cmd[14] = index;
+	ucd.cmd[18] = len >> 8;
+	ucd.cmd[19] = len;
+	uintptr_t ucd_pa = (uintptr_t)&ucd;
+	utrl[0].dw0 = (1u << 28) | (1u << 24);	/* UFS storage, no data transfer */
+	utrl[0].dw2 = 0x0f;
+	utrl[0].ucdba = (uint32_t)ucd_pa;
+	utrl[0].ucdbau = (uint32_t)(ucd_pa >> 32);
+	utrl[0].resp = (512u / 4) << 16 | (512u / 4);
+	__asm__ volatile("dsb sy" ::: "memory");
+	ufs_wr(REG_UTRLDBR, 1);
+	uint64_t start = ticks();
+	while (ufs_rd(REG_UTRLDBR) & 1) {
+		if (ticks() - start > 19200000) {
+			ufs_wr(REG_UTRLCLR, ~1u);
+			return 1;
+		}
+	}
+	__asm__ volatile("dsb sy" ::: "memory");
+	if (utrl[0].dw2 & 0xff)
+		return 2;
+	if (ucd.resp[0] != 0x36)		/* QUERY RESPONSE */
+		return 3;
+	*qrc = ucd.resp[6];
+	*val = be32(ucd.resp + 20);
+	return *qrc ? 4 : 0;
+}
+
+static void ufs_diag(void)
+{
+	uint32_t v = 0, rc;
+	uint8_t q = 0;
+	rc = query(0x03, 0x02, 0, 0, &v, &q);		/* READ ATTRIBUTE bCurrentPowerMode */
+	con_hex2("UFS Q pwr", "rc/q=", rc << 8 | q, "mode=", v);
+	rc = query(0x03, 0x00, 0, 0, &v, &q);		/* bBootLunEn */
+	con_hex2("UFS Q boot", "rc/q=", rc << 8 | q, "lun_en=", v);
+	rc = query(0x05, 0x01, 0, 0, &v, &q);		/* READ FLAG fDeviceInit */
+	con_hex2("UFS Q init", "rc/q=", rc << 8 | q, "flag=", ucd.resp[23] & 1);
+	rc = query(0x01, 0x00, 0, 0x40, &v, &q);	/* READ DESCRIPTOR: device */
+	if (!rc)
+		con_hex2("UFS DEV", "nlu/boot/pwr=", ucd.resp[38] << 16 | ucd.resp[40] << 8 | ucd.resp[42], "spec=", ucd.resp[48] << 8 | ucd.resp[49]);
+	else
+		con_hex2("UFS DEV", "rc/q=", rc << 8 | q, "", 0);
+	con_skip();
+}
+
+/*
+ * sunfish: the Pixel bootloader leaves the UFS device in UFS-PowerDown (bCurrentPowerMode 0x33) and every LU then
+ * answers NOT READY. Linux wakes the device with START STOP UNIT (POWER CONDITION = 1, Active) sent to the UFS Device
+ * well-known LU (UPIU LUN 0xD0). Same here. This only changes the device power mode (reset by a reboot); it
+ * never writes to the flash. Skipped when the device already reports Active (0x11) or Idle (0x00).
+ */
+static void ufs_wake(void)
+{
+	uint32_t v = 0, rc, ocs = 0, st = 0;
+	uint8_t q = 0;
+	rc = query(0x03, 0x02, 0, 0, &v, &q);
+	if (rc || q || v == 0x11 || v == 0x00)
+		return;
+	static const uint8_t ssu[6] = { 0x1b, 0, 0, 0, 0x10, 0 };	/* START STOP UNIT: power condition 1 = Active */
+	scsi_timeout = 10 * 19200000ULL;
+	rc = scsi(0xd0, ssu, sizeof(ssu), 0, 0, &ocs, &st);
+	scsi_timeout = 19200000;
+	con_hex2("UFS WAKE", "rc/ocs/st=", rc << 16 | ocs << 8 | st, "was=", v);
+	for (uint64_t t0 = ticks(); ticks() - t0 < 1920000; )	/* 100 ms at 19.2 MHz */
+		;
+	uint32_t v2 = 0;
+	rc = query(0x03, 0x02, 0, 0, &v2, &q);
+	con_hex2("UFS WAKE", "rc/q=", rc << 8 | q, "now=", v2);
+}
+
+/*
+ * sunfish: call this BEFORE the xnu payload starts. The xnu UFS driver (sweet_ufs.c) reuses the bootloader's link and
+ * never wakes the device, but the Pixel bootloader leaves it in UFS-PowerDown, so every command would answer NOT READY.
+ * Takes over the transfer list like test_ufs() does (xnu takes over again later) and wakes the device if needed.
+ */
+void ufs_wake_for_boot(void)
+{
+	uint32_t hcs = ufs_rd(REG_HCS), hce = ufs_rd(REG_HCE);
+	if (!(hce & 1) || !(hcs & HCS_DP) || !(hcs & HCS_UTRLRDY) || ufs_rd(REG_UTRLDBR))
+		return;
+	ufs_wr(REG_UTRLRSR, 0);
+	uintptr_t list = (uintptr_t)utrl;
+	ufs_wr(REG_UTRLBA, (uint32_t)list);
+	ufs_wr(REG_UTRLBAU, (uint32_t)(list >> 32));
+	ufs_wr(REG_UTRLRSR, 1);
+	if (ufs_rd(REG_UTRLBA) != (uint32_t)list || ufs_rd(REG_UTRLBAU) != (uint32_t)(list >> 32) ||
+	    !(ufs_rd(REG_UTRLRSR) & 1))
+		return;
+	ufs_wake();
+}
+
 void test_ufs(void)
 {
 	con_str("UFS", "milestone 5 probe (read-only)");
@@ -228,6 +342,10 @@ void test_ufs(void)
 		return;
 	}
 
+	ufs_diag();
+
+	ufs_wake();
+
 	uint32_t ocs = 0, st = 0, rc;
 	static const uint8_t tur[6] = { 0x00 };
 	/* A first command may report a unit attention; retry a few times. */
@@ -239,6 +357,21 @@ void test_ufs(void)
 	}
 
 	static const uint8_t cap10[10] = { 0x25 };	/* READ CAPACITY(10) */
+	/*
+	 * sunfish: sweet's LUN 0 answered CHECK CONDITION to every command. Show why (SENSE key/ASC/ASCQ)
+	 * and look at every LUN. Only TEST UNIT READY and READ CAPACITY(10) are sent: nothing is written.
+	 */
+	con_hex2("UFS SENSE", "key=", last_sense[0], "asc/ascq=", last_sense[1] << 8 | last_sense[2]);
+	for (uint8_t l = 0; l < 6; l++) {
+		rc = scsi(l, tur, sizeof(tur), 0, 0, &ocs, &st);
+		if (rc == 4)
+			rc = scsi(l, tur, sizeof(tur), 0, 0, &ocs, &st);	/* first reply may be a unit attention */
+		con_hex2("UFS LUN", "lun/rc/st=", l << 16 | rc << 8 | st, "key/asc/q=", last_sense[0] << 16 | last_sense[1] << 8 | last_sense[2]);
+		if (!rc && !scsi(l, cap10, sizeof(cap10), data, 8, &ocs, &st))
+			con_hex2("UFS CAPn", "lastlba=", be32(data), "blk=", be32(data + 4));
+	}
+	con_skip();
+
 	rc = scsi(0, cap10, sizeof(cap10), data, 8, &ocs, &st);
 	con_hex2("UFS CAP", "rc=", rc, "ocs/st=", ocs << 8 | st);
 	if (!rc)

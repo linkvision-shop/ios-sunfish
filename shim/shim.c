@@ -379,6 +379,7 @@ void shim_main(uint64_t dtb)
 	con_clear(RED);
 	con_str("SHIM", "sweet milestone 4: xnu loader");
 	con_skip();
+	ufs_wake_for_boot();	/* sunfish: xnu does not wake the UFS device itself */
 	const char *why = loader_boot(dtb);
 	con_str("LOADER", why);
 	con_skip();

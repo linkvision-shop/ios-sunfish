@@ -33,14 +33,9 @@ mkbootimg --header_version 2 --kernel out/Image --ramdisk out/ramdisk.bin \
 	--cmdline "console=null" -o out/shim-boot.img
 # Host render of the console layout.
 gcc -O1 -Wall -o out/host_test console.c host_test.c && ./out/host_test
-# Sunfish: the stock kernel is an LZ4 frame (magic 04 22 4d 18). Whether the Pixel 4a bootloader
-# REQUIRES that is not known yet, so build a second image with an LZ4-compressed kernel and try both.
-if command -v lz4 >/dev/null; then
-	lz4 -9 -f out/Image out/Image.lz4
-	mkbootimg --header_version 2 --kernel out/Image.lz4 --ramdisk out/ramdisk.bin \
-		--dtb ../dtb/boot_unpacked/dtb --base 0 --kernel_offset 0x8000 --ramdisk_offset 0x1000000 \
-		--tags_offset 0x100 --dtb_offset 0x1f00000 --pagesize 4096 \
-		--os_version 17.0.0 --os_patch_level 2035-06 \
-		--cmdline "console=null" -o out/shim-boot-lz4.img
-fi
+# Sunfish: the Pixel 4a bootloader only accepted an image with the stock header, an LZ4 kernel frame like the
+# stock one, ARM64 text_offset 0x80000 and an unsigned AVB footer at the end of a 64 MiB image (X1/Q2 tests).
+# mkbootimg output above is kept for reference only; boot the *-sunfish images with `fastboot boot`.
+python3 ../tools/pack_sunfish_boot.py out/Image out/ramdisk.bin out/shim-boot-sunfish.img
+python3 ../tools/pack_sunfish_boot.py out/Image out/ramdisk.bin out/shim-boot-sunfish-raw.img --raw
 ls -l out/Image out/shim-boot*.img
