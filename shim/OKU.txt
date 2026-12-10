@@ -1,0 +1,4 @@
+sunfish duzeltme paketi 2 (denenmedi)
+- xnu/patches/0093-sunfish-ufs-dma-log-not-panic.patch : 0091 yamasinin her zaman calisan hata ayiklama panigini log satirina cevirir
+- .github/workflows/xnu.yml : patch_until varsayilani 0093
+Depo klasorunun ustune acin (ayni yollar).
