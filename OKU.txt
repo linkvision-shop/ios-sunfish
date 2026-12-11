@@ -1,6 +1,4 @@
-ios-sunfish duzeltme paketi (denenmedi)
-- .github/workflows/xnu.yml : patch_until varsayilani 0088 -> 0092 (yoksa yeni yama CI'da uygulanmaz)
-- xnu/patches/0092-sunfish-ufs-wake-device.patch : kernel UFS surucusu cihazi PowerDown'dan uyandirir
-- shim/*.c, shim/*.h, shim/build.sh, shim/start.S : shim XNU'dan once UFS'yi uyandirir (ufs_wake_for_boot)
-- tools/pack_sunfish_boot.py (+ bootv2, avbfooter, lz4frame): kabul edilen boot imaji tarifi
+sunfish duzeltme paketi 2 (denenmedi)
+- xnu/patches/0093-sunfish-ufs-dma-log-not-panic.patch : 0091 yamasinin her zaman calisan hata ayiklama panigini log satirina cevirir
+- .github/workflows/xnu.yml : patch_until varsayilani 0093
 Depo klasorunun ustune acin (ayni yollar).
