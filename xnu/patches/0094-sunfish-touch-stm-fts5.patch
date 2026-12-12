@@ -1,0 +1,173 @@
+--- a/bsd/dev/sweet_touch.c
++++ b/bsd/dev/sweet_touch.c
+@@ -32,7 +32,16 @@
+ #define TOUCH_MAX        10u
+ #define TOUCH_GOODIX     1
+ #define TOUCH_FTS        2
++#define TOUCH_STM        3	/* sunfish: STMicroelectronics FTS5 (boot-arg sweettouch=2) */
+ /* GT9896 is Yellowstone in Xiaomi sweet-r-oss, not the Berlin protocol. */
++#define STM_ADDR         0x49u	/* sunfish DT: st,fts @49 on qupv3_se7_i2c */
++#define STM_RESET_GPIO   8u		/* DT st,reset-gpio */
++#define STM_IRQ_GPIO     9u		/* DT st,irq-gpio */
++#define STM_SWITCH_GPIO  72u	/* DT st,switch_gpio: AP/SLPI owner of the IC, driven high = AP */
++#define STM_CMD_READ_ONE 0x85u
++#define STM_CMD_SLEEP_OUT 0x91u
++#define STM_CMD_SCAN_MODE 0xa0u
++#define STM_CMD_INT_EN   0xb6u
+ #define GOODIX_PID_REG   0x4022u
+ #define GOODIX_EVENT_REG 0x4180u
+ #define GOODIX_HEAD_LEN  8u
+@@ -74,7 +83,8 @@
+ static struct {
+ 	vm_offset_t se, gcc, gpio;
+ 	bool started, dead, probing;
+-	int kind, irq_hint;
++	int kind, irq_hint, mode;
++	unsigned logged;
+ 	uint32_t irq_status, irq_last, active;
+ 	unsigned sent, got;
+ 	int x[TOUCH_MAX], y[TOUCH_MAX];
+@@ -545,6 +555,124 @@
+ 	return true;
+ }
+ 
++/*
++ * sunfish: STMicroelectronics FTS5 (protocol taken from the GPL Linux stmfts driver and its FTS5 patch series).
++ * Minimal and polled: no firmware load, no calibration or CX tuning, no rail control (the DT lists no supply).
++ * Events are 8 bytes read with command 0x85: 0x13 touch enter, 0x23 motion, 0x33 leave, 0x03 controller ready.
++ */
++static int
++touch_stm_cmd(const uint8_t *buf, unsigned len)
++{
++	return touch_msg(STM_ADDR, buf, len, NULL, 0, false);
++}
++
++static int
++touch_stm(void)
++{
++	uint8_t ev[8];
++	int x[TOUCH_MAX], y[TOUCH_MAX];
++	uint32_t mask = st.active;
++	memcpy(x, st.x, sizeof(x));
++	memcpy(y, st.y, sizeof(y));
++	for (unsigned n = 0; n < 32; ++n) {
++		int err = touch_read(STM_ADDR, STM_CMD_READ_ONE, false, ev, sizeof(ev));
++		if (err) {
++			return err;
++		}
++		if (ev[0] == 0) {
++			break; /* event FIFO empty */
++		}
++		if (st.logged < 40) {
++			++st.logged;
++			printf("SWEET TOUCH: stm ev %02x %02x %02x %02x %02x %02x %02x %02x\n",
++			    ev[0], ev[1], ev[2], ev[3], ev[4], ev[5], ev[6], ev[7]);
++		}
++		unsigned id = ev[1] >> 4, type = ev[1] & 15u;
++		switch (ev[0]) {
++		case 0x13: /* touch enter */
++		case 0x23: /* touch motion */
++			if (id >= TOUCH_MAX || type == 0 || type == 5) {
++				break; /* invalid or hover */
++			}
++			unsigned px = ((unsigned)(ev[3] & 15u) << 8) | ev[2];
++			unsigned py = ((unsigned)ev[4] << 4) | (ev[3] >> 4);
++			x[id] = (int)(px > 1079u ? 1079u : px);
++			y[id] = (int)(py > 2339u ? 2339u : py);
++			mask |= 1u << id;
++			break;
++		case 0x33: /* touch leave */
++			if (id < TOUCH_MAX) {
++				mask &= ~(1u << id);
++			}
++			break;
++		default: /* controller ready, status, user report, debug, error: logged above */
++			break;
++		}
++	}
++	touch_report(mask, x, y);
++	return 0;
++}
++
++/* Clocks and the SE7 I2C master are already set up by the caller. */
++static void
++touch_stm_run(void)
++{
++	uint8_t ev[8];
++	printf("SWEET TOUCH: ST FTS5 path (sweettouch=2): i2c %#x reset gpio %u irq gpio %u switch gpio %u\n",
++	    STM_ADDR, STM_RESET_GPIO, STM_IRQ_GPIO, STM_SWITCH_GPIO);
++	touch_gpio(6, 1, 0, 0, false, false); /* SE7 SDA/SCL, same SoC pins as sweet */
++	touch_gpio(7, 1, 0, 0, false, false);
++	touch_gpio(STM_IRQ_GPIO, 0, 3, 3, false, false); /* IRQ input, pull-up */
++	touch_gpio(STM_SWITCH_GPIO, 0, 0, 0, true, true); /* AP owns the IC (mainline: GPIOD_OUT_HIGH) */
++	touch_gpio(STM_RESET_GPIO, 0, 3, 3, true, false);
++	touch_wait(10);
++	touch_gpio(STM_RESET_GPIO, 0, 3, 3, true, true);
++	touch_wait(300);
++	st.probing = true;
++	for (unsigned i = 0; i < 4; ++i) {
++		memset(ev, 0xa5, sizeof(ev));
++		int err = touch_read(STM_ADDR, STM_CMD_READ_ONE, false, ev, sizeof(ev));
++		printf("SWEET TOUCH: stm probe read err=%d ev=%02x %02x %02x %02x %02x %02x %02x %02x irq=%u\n",
++		    err, ev[0], ev[1], ev[2], ev[3], ev[4], ev[5], ev[6], ev[7],
++		    (unsigned)(touch_rd(st.gpio, TOUCH_GPIO_IO(STM_IRQ_GPIO)) & 1u));
++		if (err) {
++			break;
++		}
++	}
++	const uint8_t sleep_out[1] = {STM_CMD_SLEEP_OUT};
++	const uint8_t int_en[4] = {STM_CMD_INT_EN, 0x00, 0x2c, 0x01};
++	const uint8_t scan_on[3] = {STM_CMD_SCAN_MODE, 0x00, 0xff};
++	int e1 = touch_stm_cmd(sleep_out, sizeof(sleep_out));
++	touch_wait(20);
++	int e2 = touch_stm_cmd(int_en, sizeof(int_en));
++	touch_wait(20);
++	int e3 = touch_stm_cmd(scan_on, sizeof(scan_on));
++	touch_wait(20);
++	st.probing = false;
++	printf("SWEET TOUCH: stm sleep-out err=%d int-enable err=%d scan-on err=%d\n", e1, e2, e3);
++	if (e1 && e2 && e3) {
++		printf("SWEET TOUCH: stm no ACK on any command; stopping\n");
++		return;
++	}
++	st.kind = TOUCH_STM;
++	unsigned errors = 0;
++	while (!st.dead) {
++		int err = touch_stm();
++		if (err) {
++			if ((errors++ % 100u) == 0) {
++				printf("SWEET TOUCH: stm report err=%d\n", err);
++			}
++			if (errors == 10) {
++				touch_report(0, st.x, st.y);
++			}
++		} else {
++			errors = 0;
++		}
++		touch_wait(10);
++	}
++	touch_report(0, st.x, st.y);
++}
++
+ static void
+ touch_thread(void *arg, wait_result_t result)
+ {
+@@ -569,6 +697,10 @@
+ 	if (!touch_clocks() || !touch_se_init()) {
+ 		goto out;
+ 	}
++	if (st.mode == 2) {
++		touch_stm_run();
++		goto out;
++	}
+ 	printf("SWEET TOUCH: TLMM reset=%#x irq=%#x vdd90=%#x; voting L11C through RPMh\n",
+ 	    touch_rd(st.gpio, TOUCH_GPIO_IO(8)), touch_rd(st.gpio, TOUCH_GPIO_IO(9)),
+ 	    touch_rd(st.gpio, TOUCH_GPIO_IO(90)));
+@@ -646,6 +778,7 @@
+ 	st.started = true;
+ 	(void)PE_parse_boot_argn("sweettouch", &enabled, sizeof(enabled));
+ 	(void)PE_parse_boot_argn("sweettouchirq", &st.irq_hint, sizeof(st.irq_hint));
++	st.mode = enabled;
+ 	if (!enabled) {
+ 		printf("SWEET TOUCH: disabled (sweettouch=0)\n");
+ 		return;
