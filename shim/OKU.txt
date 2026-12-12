@@ -1,4 +1,4 @@
-sunfish duzeltme paketi 2 (denenmedi)
-- xnu/patches/0093-sunfish-ufs-dma-log-not-panic.patch : 0091 yamasinin her zaman calisan hata ayiklama panigini log satirina cevirir
-- .github/workflows/xnu.yml : patch_until varsayilani 0093
-Depo klasorunun ustune acin (ayni yollar).
+sunfish duzeltme paketi 3 (denenmedi)
+- xnu/patches/0094-sunfish-touch-stm-fts5.patch : ST FTS5 dokunmatik yolu (boot-arg sweettouch=2)
+- .github/workflows/xnu.yml : patch_until varsayilani 0094
+Once 0093 depoda olmali. Depo klasorunun ustune acin.
