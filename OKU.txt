@@ -1,4 +1,3 @@
-sunfish duzeltme paketi 4 (denenmedi)
-- xnu/patches/0095-sunfish-ufs-diag-optin.patch : her UFS komutunun ekrana/gunluge yazdigi DIAG satirini kapatir (ufsdiag=1 ile acilir)
-- .github/workflows/xnu.yml : patch_until varsayilani 0095
-Once 0093 ve 0094 depoda olmali. Depo klasorunun ustune acin.
+xnu-intel.yml: ayni derleme, macos-15-intel sunucusunda (yalniz elle baslatilir). Denenmedi.
+Depoda .github/workflows/xnu-intel.yml olarak ekleyin, sonra:
+gh workflow run xnu-intel.yml -R linkvision-shop/ios-sunfish --ref main
