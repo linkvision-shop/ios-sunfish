@@ -1,3 +1,2 @@
-xnu-intel.yml: ayni derleme, macos-15-intel sunucusunda (yalniz elle baslatilir). Denenmedi.
-Depoda .github/workflows/xnu-intel.yml olarak ekleyin, sonra:
-gh workflow run xnu-intel.yml -R linkvision-shop/ios-sunfish --ref main
+xnu-intel.yml v2 (denenmedi): Deps adimi Intel icin hizlandirildi (sadece eksik arac kurulur, bottle tercih edilir, 25 dk zaman siniri).
+Depoda .github/workflows/xnu-intel.yml dosyasinin ustune yazin.

@@ -65,8 +65,19 @@ jobs:
           ls dxb/patches
 
       - name: Deps
+        timeout-minutes: 25
         run: |
-          brew install jq gum bash cmake ninja
+          # Intel macOS 15 is a Homebrew "unsupported" configuration: prefer bottles, never auto-update,
+          # and install only what is missing (jq, cmake and ninja may already be on the image).
+          export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_ENV_HINTS=1 HOMEBREW_NO_ANALYTICS=1
+          for f in jq gum bash cmake ninja; do
+            if brew list --formula "$f" >/dev/null 2>&1 || { [ "$f" != bash ] && command -v "$f" >/dev/null 2>&1; }; then
+              echo "already have $f"
+            else
+              echo "installing $f"
+              time (brew install --force-bottle "$f" || brew install "$f")
+            fi
+          done
           # build.sh only checks that xcodes exists (Xcode is preinstalled); no bottle on macOS 14
           printf '#!/bin/sh\nexit 0\n' | sudo tee /usr/local/bin/xcodes >/dev/null
           sudo chmod +x /usr/local/bin/xcodes
