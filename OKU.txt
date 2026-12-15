@@ -1,4 +1,4 @@
-sunfish duzeltme paketi 3 (denenmedi)
-- xnu/patches/0094-sunfish-touch-stm-fts5.patch : ST FTS5 dokunmatik yolu (boot-arg sweettouch=2)
-- .github/workflows/xnu.yml : patch_until varsayilani 0094
-Once 0093 depoda olmali. Depo klasorunun ustune acin.
+sunfish duzeltme paketi 4 (denenmedi)
+- xnu/patches/0095-sunfish-ufs-diag-optin.patch : her UFS komutunun ekrana/gunluge yazdigi DIAG satirini kapatir (ufsdiag=1 ile acilir)
+- .github/workflows/xnu.yml : patch_until varsayilani 0095
+Once 0093 ve 0094 depoda olmali. Depo klasorunun ustune acin.

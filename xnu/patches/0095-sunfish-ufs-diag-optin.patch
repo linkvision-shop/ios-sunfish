@@ -1,0 +1,36 @@
+--- a/bsd/dev/sweet_ufs.c
++++ b/bsd/dev/sweet_ufs.c
+@@ -111,6 +111,7 @@
+ 	bool wait;                              /* boot-arg ufswait=1 */
+         bool start_unit;                        /* boot-arg ufsstart=1 (obsolete: the device is always woken) */
+ 	uint64_t timeout_ns;                    /* 0 = CMD_TIMEOUT_NS */
++	bool diag;                              /* boot-arg ufsdiag=1: print every UFS command */
+ 	int bmajor, cmajor;
+ 	dev_t bdev;
+ 	bool ready;
+@@ -250,8 +251,11 @@
+ 	}
+ 
+ 	uint32_t ocs = utrd->dw2 & 0xff;
+-    printf("SWEET UFS DIAG: cdb=0x%02x OCS=0x%x UPIU=0x%x response=0x%x status=0x%x IS=0x%x\n",
+-        cdb[0], ocs, ucd->resp[0], ucd->resp[6], ucd->resp[7], ufs_rd(REG_IS));
++	/* sunfish: this line was printed for EVERY command, flooding the screen and the log. Now opt-in. */
++	if (su.diag) {
++		printf("SWEET UFS DIAG: cdb=0x%02x OCS=0x%x UPIU=0x%x response=0x%x status=0x%x IS=0x%x\n",
++		    cdb[0], ocs, ucd->resp[0], ucd->resp[6], ucd->resp[7], ufs_rd(REG_IS));
++	}
+     if (ocs || ucd->resp[0] != 0x21 || ucd->resp[6] || ucd->resp[7]) {
+             if (cdb[0] == 0x00 || cdb[0] == 0x1b) {
+                     return EIO;
+@@ -645,6 +649,11 @@
+ 	PE_parse_boot_argn("ufsroot", want, sizeof(want));
+ 	uint32_t rw = 0;
+ 	PE_parse_boot_argn("ufsrw", &rw, sizeof(rw));
++	{
++		uint32_t diag = 0;
++		PE_parse_boot_argn("ufsdiag", &diag, sizeof(diag));
++		su.diag = (diag != 0);
++	}
+ 	uint32_t cache = 0, wait = 0, start_unit = 0;
+ 	PE_parse_boot_argn("ufscache", &cache, sizeof(cache));
+ 	PE_parse_boot_argn("ufswait", &wait, sizeof(wait));
