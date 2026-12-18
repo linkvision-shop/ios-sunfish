@@ -1,2 +1,2 @@
-xnu-intel.yml v3 (denenmedi): gum artik Homebrew yerine resmi surum dosyasindan (gum_0.17.0_Darwin_x86_64.tar.gz) kurulur; brew yalniz jq bash cmake ninja icin.
+xnu-intel.yml v4 (denenmedi): Homebrew hic kullanilmaz. jq, ninja ve gum eksikse resmi surum dosyalarindan kurulur; cmake runner imajinda aranir, yoksa net bir MISSING hatasi verir.
 Depoda .github/workflows/xnu-intel.yml dosyasinin ustune yazin.
