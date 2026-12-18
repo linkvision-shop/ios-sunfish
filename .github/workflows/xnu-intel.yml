@@ -70,7 +70,7 @@ jobs:
           # Intel macOS 15 is a Homebrew "unsupported" configuration: prefer bottles, never auto-update,
           # and install only what is missing (jq, cmake and ninja may already be on the image).
           export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_ENV_HINTS=1 HOMEBREW_NO_ANALYTICS=1
-          for f in jq gum bash cmake ninja; do
+          for f in jq bash cmake ninja; do
             if brew list --formula "$f" >/dev/null 2>&1 || { [ "$f" != bash ] && command -v "$f" >/dev/null 2>&1; }; then
               echo "already have $f"
             else
@@ -78,6 +78,14 @@ jobs:
               time (brew install --force-bottle "$f" || brew install "$f")
             fi
           done
+          # gum has no Homebrew bottle on Intel macOS 15 (building it needs Go): use the official release binary.
+          if ! command -v gum >/dev/null 2>&1; then
+            GUM_VER=0.17.0
+            curl -fsSL -o /tmp/gum.tar.gz "https://github.com/charmbracelet/gum/releases/download/v${GUM_VER}/gum_${GUM_VER}_Darwin_x86_64.tar.gz"
+            mkdir -p /tmp/gum && tar -xzf /tmp/gum.tar.gz -C /tmp/gum
+            sudo install -m 755 "$(find /tmp/gum -type f -name gum | head -1)" /usr/local/bin/gum
+          fi
+          gum --version
           # build.sh only checks that xcodes exists (Xcode is preinstalled); no bottle on macOS 14
           printf '#!/bin/sh\nexit 0\n' | sudo tee /usr/local/bin/xcodes >/dev/null
           sudo chmod +x /usr/local/bin/xcodes

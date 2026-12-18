@@ -1,2 +1,2 @@
-xnu-intel.yml v2 (denenmedi): Deps adimi Intel icin hizlandirildi (sadece eksik arac kurulur, bottle tercih edilir, 25 dk zaman siniri).
+xnu-intel.yml v3 (denenmedi): gum artik Homebrew yerine resmi surum dosyasindan (gum_0.17.0_Darwin_x86_64.tar.gz) kurulur; brew yalniz jq bash cmake ninja icin.
 Depoda .github/workflows/xnu-intel.yml dosyasinin ustune yazin.
