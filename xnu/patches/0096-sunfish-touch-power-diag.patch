@@ -1,0 +1,88 @@
+--- a/bsd/dev/sweet_spmi.c
++++ b/bsd/dev/sweet_spmi.c
+@@ -90,8 +90,8 @@
+ 	unsigned peripheral = addr >> 8;
+ 	if (!sp_ready || !out || sid != 0 || addr > 0xffffu ||
+ 	    (peripheral != 0x10 && peripheral != 0x11 && peripheral != 0x12 &&
+-	    peripheral != 0x13 && peripheral != 0x48)) {
+-		return -1;
++	    peripheral != 0x13 && peripheral != 0x48 && peripheral != 0xc3)) {
++		return -1; /* 0xc3: PM6150 GPIO4 = touch power enable, read-only diagnostics (sunfish) */
+ 	}
+ 	IOLockLock(sp_lock);
+ 	uint16_t apid = sp_find_apid((sid << 8) | peripheral);
+--- a/bsd/dev/sweet_touch.c
++++ b/bsd/dev/sweet_touch.c
+@@ -14,6 +14,7 @@
+ #include <kern/sched_prim.h>
+ #include <machine/machine_routines.h>
+ #include <pexpert/pexpert.h>
++#include "sweet_spmi.h"
+ 
+ extern vm_offset_t ml_io_map(vm_offset_t, vm_size_t);
+ /* Mach MIG declaration is not included by BSD's exported thread.h. */
+@@ -613,6 +614,47 @@
+ 	return 0;
+ }
+ 
++/* Level of a TLMM pin (IN bit of its IN_OUT register). */
++static unsigned
++touch_pin(unsigned pin)
++{
++	return (unsigned)(touch_rd(st.gpio, TOUCH_GPIO_IO(pin)) & 1u);
++}
++
++static void
++touch_stm_levels(const char *when)
++{
++	printf("SWEET TOUCH: pins %s: sda(6)=%u scl(7)=%u reset(8)=%u irq(9)=%u switch(72)=%u\n",
++	    when, touch_pin(6), touch_pin(7), touch_pin(8), touch_pin(9), touch_pin(72));
++}
++
++/*
++ * The dtbo's touch_power_default is PM6150 (SID 0) GPIO4: function normal, power-source 1, output-high,
++ * bias-disable. The bootloader may leave it off, which would power down the IC and the I2C pull-ups
++ * (1-byte writes time out here). READ-ONLY dump of the GPIO4 block (base 0xc300) over the SPMI observer.
++ */
++static void
++touch_stm_pmic_dump(void)
++{
++	static const uint16_t regs[] = { 0x04, 0x05, 0x08, 0x10, 0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46 };
++	if (sweet_spmi_init() != 0) {
++		printf("SWEET TOUCH: pm6150 gpio4: SPMI not available\n");
++		return;
++	}
++	char line[160];
++	unsigned n = 0;
++	for (unsigned i = 0; i < sizeof(regs) / sizeof(regs[0]); ++i) {
++		uint8_t v = 0;
++		int err = sweet_spmi_read(0, 0xc300u + regs[i], &v);
++		if (err) {
++			n += snprintf(line + n, sizeof(line) - n, " %02x:--", regs[i]);
++		} else {
++			n += snprintf(line + n, sizeof(line) - n, " %02x:%02x", regs[i], v);
++		}
++	}
++	printf("SWEET TOUCH: pm6150 gpio4 regs(type 04 sub 05 st 08 rt 10 mode 40 vin 41 pull 42 in 43 src 44 out 45 en 46):%s\n", line);
++}
++
+ /* Clocks and the SE7 I2C master are already set up by the caller. */
+ static void
+ touch_stm_run(void)
+@@ -623,11 +665,15 @@
+ 	touch_gpio(6, 1, 0, 0, false, false); /* SE7 SDA/SCL, same SoC pins as sweet */
+ 	touch_gpio(7, 1, 0, 0, false, false);
+ 	touch_gpio(STM_IRQ_GPIO, 0, 3, 3, false, false); /* IRQ input, pull-up */
+-	touch_gpio(STM_SWITCH_GPIO, 0, 0, 0, true, true); /* AP owns the IC (mainline: GPIOD_OUT_HIGH) */
++	/* The Pixel 4a dtbo (touch_switch_default) drives gpio72 LOW with bias-disable; 0094 drove it high. */
++	touch_gpio(STM_SWITCH_GPIO, 0, 0, 0, true, false);
++	touch_stm_levels("before reset");
++	touch_stm_pmic_dump();
+ 	touch_gpio(STM_RESET_GPIO, 0, 3, 3, true, false);
+ 	touch_wait(10);
+ 	touch_gpio(STM_RESET_GPIO, 0, 3, 3, true, true);
+ 	touch_wait(300);
++	touch_stm_levels("after reset");
+ 	st.probing = true;
+ 	for (unsigned i = 0; i < 4; ++i) {
+ 		memset(ev, 0xa5, sizeof(ev));

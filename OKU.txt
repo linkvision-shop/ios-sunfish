@@ -1,2 +1,4 @@
-xnu-intel.yml v4 (denenmedi): Homebrew hic kullanilmaz. jq, ninja ve gum eksikse resmi surum dosyalarindan kurulur; cmake runner imajinda aranir, yoksa net bir MISSING hatasi verir.
-Depoda .github/workflows/xnu-intel.yml dosyasinin ustune yazin.
+sunfish duzeltme paketi 5 (denenmedi)
+- xnu/patches/0096-sunfish-touch-power-diag.patch : GPIO72 low (dtbo), pin seviyeleri ve PM6150 GPIO4 (dokunmatik guc pini) kayitlari SADECE OKUNUR olarak loglanir
+- .github/workflows/xnu.yml ve xnu-intel.yml : patch_until varsayilani 0096
+Once 0093..0095 depoda olmali. Depo klasorunun ustune acin.

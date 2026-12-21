@@ -17,7 +17,7 @@ on:
         default: "true"
       patch_until:
         description: last numbered SWEET patch to apply
-        default: "0095"
+        default: "0096"
   push:
     branches: [main]
     paths:
@@ -34,7 +34,7 @@ env:
   MACOS_VERSION: ${{ inputs.macos_version || '13.5' }}
   KERNEL_CONFIG: ${{ inputs.kernel_config || 'DEVELOPMENT' }}
   MACHINE_CONFIG: ${{ inputs.machine_config || 'SWEET' }}
-  PATCH_UNTIL: ${{ inputs.patch_until || '0095' }}
+  PATCH_UNTIL: ${{ inputs.patch_until || '0096' }}
 
 jobs:
   build:
